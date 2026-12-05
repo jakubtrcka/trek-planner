@@ -46,3 +46,37 @@ export function wordSearchCheck(grid: string[][], word: string): boolean {
   }
   return false;
 }
+
+// Names hidden in CESKA_OSMISMERKA_GRID that count toward the challenge ("až 51").
+// Derived from the grid: dropped fragments lying only inside a longer name
+// (Pec in Kopec, Žár in Stráž, Vrch in Holý vrch…) and short accidental matches
+// (Dob, Hák, Kar, Koč, Koš, Koza, Rok, Val, Hrb). Hora is kept despite sitting
+// inside Kraví hora: the rules name it explicitly. Ambiguous choices: Háj (not
+// Háje) and Hřeben (not Hřebenec), as the far more common names.
+export const CESKA_OSMISMERKA_NAMES: readonly string[] = [
+  "BÁBA", "BRDO", "BUKOVEC", "ČERNÝLES", "ČIHADLO", "HÁJ", "HOLÝVRCH", "HOMOLE", "HOMOLKA",
+  "HORA", "HORKA", "HRADEC", "HRADISKO", "HRADIŠTĚ", "HRÁDEK", "HŘEBEN", "HŮRA", "HŮRKA",
+  "CHLUM", "JAVORNÍK", "JEDLOVÁ", "KALVÁRIE", "KAMENÁČ", "KAMENEC", "KLŮČEK", "KOPEC",
+  "KOSTELÍK", "KOZINEC", "KRAVÍHORA", "LIŠČÍVRCH", "NAKOPCI", "NASKALCE", "NASKÁLE",
+  "NAVRCHU", "NAVRŠÍCH", "NAVRŠKU", "OKROUHLÍK", "PAHOREK", "PEKLO", "SKALKA", "SKALKY",
+  "STRÁŽ", "ŠIBENIČNÍVRCH", "ŠIBENÍK", "ŠPIČÁK", "VARTA", "VĚTRNÍK", "VINICE", "VRCHY",
+  "VYHLÍDKA", "VYSOKÁ",
+];
+
+const CESKA_OSMISMERKA_NAME_SET = new Set(CESKA_OSMISMERKA_NAMES);
+
+/** Grid form of a peak name: exact diacritics, upper case, no spaces. */
+export function osmismerkaKey(name: string): string {
+  return name.normalize("NFC").toLocaleUpperCase("cs").replace(/\s+/g, "");
+}
+
+export function isCeskaOsmismerkaName(name: string): boolean {
+  return CESKA_OSMISMERKA_NAME_SET.has(osmismerkaKey(name));
+}
+
+/** Word-search challenges count a name once, whichever peak of that name was visited. */
+export function countDistinctNames(ids: number[], nameOf: (id: number) => string | undefined): number {
+  const seen = new Set<string>();
+  for (const id of ids) { const name = nameOf(id); if (name) seen.add(osmismerkaKey(name)); }
+  return seen.size;
+}

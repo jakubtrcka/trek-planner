@@ -8,7 +8,8 @@
 // Documented in RELEASE_NOTES v21.
 
 import { useMemo } from "react";
-import { BIRD_KEYWORDS, CESKA_OSMISMERKA_GRID, ensureArray, getPeakId, isPalindromeAltitude, normalizeLetter, wordSearchCheck } from "../lib/page-utils";
+import { BIRD_KEYWORDS, ensureArray, getPeakId, isPalindromeAltitude, normalizeLetter } from "../lib/page-utils";
+import { countDistinctNames, isCeskaOsmismerkaName } from "../lib/czech/osmismerka";
 import type { ChallengeItem, MapBounds, MapPoint } from "../lib/page-types";
 
 interface ChallengesParams {
@@ -33,10 +34,14 @@ export function useChallenges({
   function computePeakIds(challenge: ChallengeItem): number[] {
     if (challenge.id?.includes("horske-palindromy")) return allPoints.filter((p) => typeof p.altitude === "number" && isPalindromeAltitude(p.altitude)).map((p) => getPeakId(p.mountainLink)).filter((id): id is number => id !== null);
     if (challenge.id?.includes("nizinar")) return allPoints.filter((p) => typeof p.altitude === "number" && p.altitude <= 400).map((p) => getPeakId(p.mountainLink)).filter((id): id is number => id !== null);
+    // Grid first: a logged-in scrape lists only the peaks already crossed out, which would hide the rest.
+    if (challenge.id?.includes("ceska-osmismerka")) {
+      const gridIds = allPoints.filter((p) => isCeskaOsmismerkaName(p.peakName ?? p.name ?? "")).map((p) => getPeakId(p.mountainLink)).filter((id): id is number => id !== null);
+      return [...new Set([...gridIds, ...ensureArray<number>(challenge.peakIds)])];
+    }
     if (Array.isArray(challenge.peakIds) && challenge.peakIds.length > 0) return challenge.peakIds;
     if (challenge.id?.includes("vysinar")) return allPoints.filter((p) => typeof p.altitude === "number" && p.altitude >= 1000).map((p) => getPeakId(p.mountainLink)).filter((id): id is number => id !== null);
     if (challenge.id?.includes("ptaci-vyzva")) return allPoints.filter((p) => BIRD_KEYWORDS.test(p.name ?? "")).map((p) => getPeakId(p.mountainLink)).filter((id): id is number => id !== null);
-    if (challenge.id?.includes("ceska-osmismerka")) return allPoints.filter((p) => { const n = (p.peakName ?? p.name ?? "").toUpperCase().replace(/\s+/g, ""); return n.length >= 3 && wordSearchCheck(CESKA_OSMISMERKA_GRID, n); }).map((p) => getPeakId(p.mountainLink)).filter((id): id is number => id !== null);
     return [];
   }
 
@@ -104,21 +109,22 @@ export function useChallenges({
 
   const challengeCompletionMap = useMemo(() => {
     const map = new Map<string, { visited: number; total: number; levels?: { level: number; visited: number; total: number }[] }>();
-    function countVisited(ids: number[], year: string | null): number {
-      let n = 0;
-      for (const id of ids) { const a = userAscents.get(id); if (!a) continue; if (year) { if (a.dates.some((d) => d.startsWith(year))) n++; } else n++; }
-      return n;
+    const nameOf = (id: number) => { const p = peakById.get(id); return p?.peakName ?? p?.name ?? `#${id}`; };
+    function countVisited(ids: number[], year: string | null, byName: boolean): number {
+      const visitedIds = ids.filter((id) => { const a = userAscents.get(id); return a !== undefined && (!year || a.dates.some((d) => d.startsWith(year))); });
+      return byName ? countDistinctNames(visitedIds, nameOf) : visitedIds.length;
     }
     for (const challenge of allChallenges) {
       const ids = computePeakIds(challenge);
       if (ids.length === 0 && !challenge.levels?.length) continue;
-      const year = getChallengeYear(challenge); const visited = countVisited(ids, year);
-      const levelStats = challenge.levels?.map((lv) => { const pool = lv.peakIds.length > 0 ? lv.peakIds : ids; return { level: lv.level, visited: lv.peakIds.length > 0 ? countVisited(pool, year) : visited, total: lv.total }; });
+      const byName = challenge.id?.includes("osmismerka") ?? false;
+      const year = getChallengeYear(challenge); const visited = countVisited(ids, year, byName);
+      const levelStats = challenge.levels?.map((lv) => { const pool = lv.peakIds.length > 0 ? lv.peakIds : ids; return { level: lv.level, visited: lv.peakIds.length > 0 ? countVisited(pool, year, byName) : visited, total: lv.total }; });
       if (challenge.id) { const total = challenge.levels?.length ? Math.max(...challenge.levels.map((l) => l.total)) : ids.length; map.set(challenge.id, { visited, total, levels: levelStats }); }
     }
     return map;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allChallenges, allPoints, userAscents]);
+  }, [allChallenges, allPoints, userAscents, peakById]);
 
   return { visiblePoints, sortedPoints, areaAscentStats, peakById, peakChallengesMap, challengeCompletionMap, computePeakIds, getChallengeYear };
 }
